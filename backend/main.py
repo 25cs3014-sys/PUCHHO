@@ -18,7 +18,11 @@ app = FastAPI(title="PUCHHO AI API", version="0.1.0")
 # Local development only. Restrict this to your deployed frontend domain before launch.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+allow_origins=[
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://puchho.vercel.app",
+],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
