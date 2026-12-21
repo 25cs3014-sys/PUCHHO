@@ -1,4 +1,5 @@
 import os
+import time
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -109,15 +110,51 @@ def chat(request: ChatRequest):
             types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
         )
 
-        result = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.6,
-                max_output_tokens=500,
-            ),
-        )
+        # Gemini can temporarily return 503 when the selected model is busy.
+        # Retry a few times with increasing waits before reporting an error.
+        result = None
+        max_attempts = 4
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                result = client.models.generate_content(
+                    model=MODEL_NAME,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_INSTRUCTION,
+                        temperature=0.6,
+                        max_output_tokens=500,
+                    ),
+                )
+                break
+            except Exception as exc:
+                error_text = str(exc).upper()
+                error_code = getattr(exc, "code", None)
+                status_code = getattr(exc, "status_code", None)
+
+                is_temporary = (
+                    error_code in (500, 502, 503, 504)
+                    or status_code in (500, 502, 503, 504)
+                    or "503 UNAVAILABLE" in error_text
+                    or "500 INTERNAL" in error_text
+                    or "502 BAD GATEWAY" in error_text
+                    or "504 GATEWAY TIMEOUT" in error_text
+                    or "STATUS: UNAVAILABLE" in error_text
+                )
+
+                if not is_temporary or attempt == max_attempts:
+                    raise
+
+                wait_seconds = 2 ** attempt
+                print(
+                    f"Gemini temporarily unavailable. "
+                    f"Retrying in {wait_seconds}s "
+                    f"(attempt {attempt}/{max_attempts - 1})."
+                )
+                time.sleep(wait_seconds)
+
+        if result is None:
+            raise RuntimeError("Gemini did not return a result after retries.")
 
         reply = (result.text or "").strip()
         if not reply:
